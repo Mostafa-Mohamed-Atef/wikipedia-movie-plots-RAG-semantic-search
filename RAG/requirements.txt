@@ -1,4 +1,4 @@
 groq
 langchain
-os
 pandas
+python-dotenv

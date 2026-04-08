@@ -1,15 +1,16 @@
 import os
 from groq import Groq
 import pandas as pd
-from langchain.text_splitter import RecursiveCharacterTextSplitter
-from langchain.embeddings import HuggingFaceEmbeddings
-from langchain.vectorstores import Chroma
-from langchain.docstore.document import Document
-
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_community.vectorstores import Chroma
+from langchain_core.documents import Document
+from dotenv import load_dotenv
+load_dotenv()
 # -----------------------------
 # 1. LOAD DATA
 # -----------------------------
-df = pd.read_csv("wiki_movie_plots_deduped.csv")
+df = pd.read_csv("Data/wikipedia-movie-plots.csv")
 # Keep only relevant columns
 df = df[["Title", "Release Year", "Director", "Genre", "Plot"]].dropna()
 
@@ -39,12 +40,18 @@ for _, row in df.iterrows():
 
 embedding_model = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
 
-vectorstore = Chroma.from_documents(
-    documents=[Document(page_content=d["text"], metadata=d["metadata"]) for d in documents],
-    embedding=embedding_model,
-    persist_directory="./movie_plots_db"
-)
-vectorstore.persist()
+if os.path.exists("./movie_plots_db"):
+    vectorstore = Chroma(
+        persist_directory="./movie_plots_db",
+        embedding_function=embedding_model
+    )
+else:
+    vectorstore = Chroma.from_documents(
+        documents=[Document(page_content=d["text"], metadata=d["metadata"]) for d in documents],
+        embedding=embedding_model,
+        persist_directory="./movie_plots_db"
+    )
+    vectorstore.persist()
 
 
 def retrieve_relevant_plots(query, k=5):
@@ -84,7 +91,7 @@ def answer_query(query):
     docs = retrieve_relevant_plots(query, k=4)
     prompt = build_prompt(query, docs)
     response = client.chat.completions.create(
-        model="llama3-8b-8192", 
+        model="llama-3.1-8b-instant", 
         messages=[{"role": "user", "content": prompt}],
         temperature=0.3
     )
@@ -95,16 +102,16 @@ def answer_query(query):
 # 5. TEST THE RAG PIPELINE
 # -----------------------------
 if __name__ == "__main__":
-    test_query = "What happens in the movie The Matrix?"
-    print(f"Query: {test_query}\n")
-    
-    answer, docs = answer_query(test_query)
-    
-    print("Answer:")
-    print(answer)
-    print("\n" + "="*40 + "\n")
-    print("Retrieved Documents Context:")
-    for i, (doc, score) in enumerate(docs):
-        print(f"\nDocument {i+1} (Score: {score:.4f}):")
-        print(f"Movie: {doc.metadata['title']} ({doc.metadata['year']})")
-        print(f"Excerpt: {doc.page_content[:150]}...")
+    while True:
+        question = input("Ask a question (or 'exit' to quit): ")
+        if question.lower() == "exit":
+            break
+        
+        answer, docs = answer_query(question)
+        print("\nAnswer:", answer)
+        print("-" * 50)
+        print("Retrieved Documents Context:")
+        for i, (doc, score) in enumerate(docs):
+            print(f"\nDocument {i+1} (Score: {score:.4f}):")
+            print(f"Movie: {doc.metadata['title']} ({doc.metadata['year']})")
+            print(f"Excerpt: {doc.page_content[:150]}...")
